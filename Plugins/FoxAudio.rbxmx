@@ -1,0 +1,975 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+	<External>null</External>
+	<External>nil</External>
+	<Item class="Script" referent="RBXD94894AF4DD4454992C4A152B3789AA0">
+		<Properties>
+			<ProtectedString name="Source"><![CDATA[local toolbar = plugin:CreateToolbar("Audio Tools")
+local toggleButton = toolbar:CreateButton(
+	"Fox Audio",
+	"Open Fox Audio",
+	"rbxassetid://127023310199972"
+)
+
+local widgetInfo = DockWidgetPluginGuiInfo.new(
+	Enum.InitialDockState.Float,
+	true,
+	false,
+	420,
+	580,
+	380,
+	480
+)
+
+local widget = plugin:CreateDockWidgetPluginGui("AdvAudioPlayer", widgetInfo)
+widget.Title = "Fox Audio"
+widget.Enabled = false
+
+toggleButton.Click:Connect(function()
+	widget.Enabled = not widget.Enabled
+end)
+
+local audioHostInfo = DockWidgetPluginGuiInfo.new(
+	Enum.InitialDockState.Float,
+	false,
+	true,
+	10, 10, 10, 10
+)
+local audioHost = plugin:CreateDockWidgetPluginGui("FoxAudio_Host", audioHostInfo)
+audioHost.Name  = "FoxAudio_Host"
+audioHost.Title = "Fox Audio (audio host)"
+
+local C = {
+	BG          = Color3.fromRGB(18, 18, 24),
+	PANEL       = Color3.fromRGB(28, 28, 38),
+	ACCENT      = Color3.fromRGB(100, 200, 255),
+	ACCENT2     = Color3.fromRGB(255, 120, 200),
+	TEXT        = Color3.fromRGB(220, 220, 235),
+	SUBTEXT     = Color3.fromRGB(130, 130, 155),
+	BTN         = Color3.fromRGB(45, 45, 62),
+	BTN_HOVER   = Color3.fromRGB(60, 60, 82),
+	BTN_PRIMARY = Color3.fromRGB(60, 140, 210),
+	BTN_DANGER  = Color3.fromRGB(200, 70, 70),
+	BAR_LO      = Color3.fromRGB(60, 180, 255),
+	BAR_HI      = Color3.fromRGB(255, 80, 160),
+	LOOP_REGION = Color3.fromRGB(100, 255, 160),
+	DIVIDER     = Color3.fromRGB(40, 40, 58),
+	SCRUBBER    = Color3.fromRGB(255, 255, 255),
+}
+
+local function px(n) return UDim.new(0, n) end
+local function pct(n) return UDim.new(n, 0) end
+
+local function makeFrame(parent, size, pos, color, zIndex)
+	local f = Instance.new("Frame")
+	f.Size = size
+	f.Position = pos or UDim2.new(0,0,0,0)
+	f.BackgroundColor3 = color or C.PANEL
+	f.BorderSizePixel = 0
+	f.ZIndex = zIndex or 1
+	f.Parent = parent
+	return f
+end
+
+local function makeLabel(parent, text, size, pos, color, fontSize, zIndex, align)
+	local l = Instance.new("TextLabel")
+	l.Size = size
+	l.Position = pos or UDim2.new(0,0,0,0)
+	l.BackgroundTransparency = 1
+	l.Text = text
+	l.TextColor3 = color or C.TEXT
+	l.Font = Enum.Font.GothamMedium
+	l.TextSize = fontSize or 13
+	l.TextXAlignment = align or Enum.TextXAlignment.Left
+	l.ZIndex = zIndex or 2
+	l.Parent = parent
+	return l
+end
+
+local function makeButton(parent, text, size, pos, bgColor, textColor, zIndex)
+	local btn = Instance.new("TextButton")
+	btn.Size = size
+	btn.Position = pos or UDim2.new(0,0,0,0)
+	btn.BackgroundColor3 = bgColor or C.BTN
+	btn.BorderSizePixel = 0
+	btn.Text = text
+	btn.TextColor3 = textColor or C.TEXT
+	btn.Font = Enum.Font.GothamMedium
+	btn.TextSize = 12
+	btn.AutoButtonColor = false
+	btn.ZIndex = zIndex or 2
+	btn.Parent = parent
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 4)
+	corner.Parent = btn
+	btn.MouseEnter:Connect(function() btn.BackgroundColor3 = C.BTN_HOVER end)
+	btn.MouseLeave:Connect(function() btn.BackgroundColor3 = bgColor or C.BTN end)
+	return btn
+end
+
+local function roundCorner(frame, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius or 6)
+	c.Parent = frame
+	return c
+end
+
+local function secondsToStr(s)
+	if not s or s ~= s then return "0.000" end
+	local mins = math.floor(s / 60)
+	local secs = s - mins * 60
+	return string.format("%d:%06.3f", mins, secs)
+end
+
+local function lerpColor(a, b, t)
+	return Color3.new(
+		a.R + (b.R - a.R) * t,
+		a.G + (b.G - a.G) * t,
+		a.B + (b.B - a.B) * t
+	)
+end
+
+local root = makeFrame(widget, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), C.BG, 1)
+
+local activeDrag = nil
+
+local dragShield = Instance.new("TextButton")
+dragShield.Name = "DragShield"
+dragShield.BackgroundTransparency = 1
+dragShield.Text = ""
+dragShield.AutoButtonColor = false
+dragShield.Active = true
+dragShield.Size = UDim2.new(1, 0, 1, 0)
+dragShield.Position = UDim2.new(0, 0, 0, 0)
+dragShield.ZIndex = 1000
+dragShield.Visible = false
+dragShield.Parent = root
+
+local function startDrag(fn)
+	activeDrag = fn
+	dragShield.Visible = true
+end
+
+local function stopDrag()
+	activeDrag = nil
+	dragShield.Visible = false
+end
+
+dragShield.InputChanged:Connect(function(inp)
+	if activeDrag and inp.UserInputType == Enum.UserInputType.MouseMovement then
+		activeDrag(inp.Position.X)
+	end
+end)
+
+dragShield.InputEnded:Connect(function(inp)
+	if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+		stopDrag()
+	end
+end)
+
+widget.WindowFocusReleased:Connect(stopDrag)
+
+local FOOTER_H = 30
+
+local idleFrame = makeFrame(root, UDim2.new(1,0,1,-FOOTER_H), UDim2.new(0,0,0,0), C.BG, 2)
+do
+	local lbl = makeLabel(idleFrame, "🎵  Select an Audio instance\nto get started",
+		UDim2.new(0.8,0,0,60), UDim2.new(0.1,0,0.35,0), C.SUBTEXT, 14, 3, Enum.TextXAlignment.Center)
+	lbl.TextWrapped = true
+	lbl.LineHeight = 1.5
+end
+
+local playerFrame = Instance.new("ScrollingFrame")
+playerFrame.Size = UDim2.new(1,0,1,-FOOTER_H)
+playerFrame.Position = UDim2.new(0,0,0,0)
+playerFrame.BackgroundColor3 = C.BG
+playerFrame.BorderSizePixel = 0
+playerFrame.ZIndex = 2
+playerFrame.Visible = false
+playerFrame.ScrollBarThickness = 6
+playerFrame.ScrollBarImageColor3 = C.BTN_HOVER
+playerFrame.CanvasSize = UDim2.new(0, 0, 0, 740)
+playerFrame.ScrollingDirection = Enum.ScrollingDirection.Y
+playerFrame.Parent = root
+
+local footer = makeFrame(root, UDim2.new(1,0,0,FOOTER_H), UDim2.new(0,0,1,-FOOTER_H), C.PANEL, 5)
+do
+
+	makeFrame(footer, UDim2.new(1,0,0,1), UDim2.new(0,0,0,0), C.DIVIDER, 6)
+
+	local footIcon = Instance.new("ImageLabel")
+	footIcon.Size = UDim2.new(0,18,0,18)
+	footIcon.Position = UDim2.new(0,10,0.5,-9)
+	footIcon.BackgroundTransparency = 1
+	footIcon.Image = "rbxassetid://127023310199972"
+	footIcon.ZIndex = 6
+	footIcon.Parent = footer
+
+	local footTitle = makeLabel(footer, "FOX AUDIO", UDim2.new(0,90,1,0),
+		UDim2.new(0,34,0,0), C.ACCENT, 12, 6, Enum.TextXAlignment.Left)
+	footTitle.Font = Enum.Font.GothamBold
+
+	makeLabel(footer, "Made by Foxxive", UDim2.new(0,150,1,0),
+		UDim2.new(1,-158,0,0), C.SUBTEXT, 11, 6, Enum.TextXAlignment.Right)
+end
+
+local header = makeFrame(playerFrame, UDim2.new(1,0,0,48), UDim2.new(0,0,0,0), C.PANEL, 3)
+local audioNameLabel = makeLabel(header, "Sound Name", UDim2.new(1,-16,0,28),
+	UDim2.new(0,8,0,6), C.TEXT, 13, 4, Enum.TextXAlignment.Left)
+audioNameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+local audioIdLabel = makeLabel(header, "ID: —", UDim2.new(1,-16,0,16),
+	UDim2.new(0,8,0,30), C.SUBTEXT, 10, 4, Enum.TextXAlignment.Left)
+
+local VIS_H     = 80
+local NUM_BARS  = 40
+local visFrame  = makeFrame(playerFrame, UDim2.new(1,-16,0,VIS_H),
+	UDim2.new(0,8,0,56), C.PANEL, 3)
+roundCorner(visFrame, 6)
+
+local vizBars = {}
+
+local vizLayout = Instance.new("UIListLayout")
+vizLayout.FillDirection = Enum.FillDirection.Horizontal
+vizLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+vizLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+vizLayout.Padding = UDim.new(0, 2)
+vizLayout.SortOrder = Enum.SortOrder.LayoutOrder
+vizLayout.Parent = visFrame
+
+local vizPad = Instance.new("UIPadding")
+vizPad.PaddingLeft = UDim.new(0, 6)
+vizPad.PaddingRight = UDim.new(0, 6)
+vizPad.PaddingBottom = UDim.new(0, 4)
+vizPad.PaddingTop = UDim.new(0, 4)
+vizPad.Parent = visFrame
+
+for i = 1, NUM_BARS do
+	local bar = Instance.new("Frame")
+
+	bar.Size = UDim2.new(1 / NUM_BARS, -2, 0, 4)
+	bar.BackgroundColor3 = C.BAR_LO
+	bar.BorderSizePixel = 0
+	bar.LayoutOrder = i
+	bar.ZIndex = 4
+	bar.Parent = visFrame
+	roundCorner(bar, 2)
+	vizBars[i] = bar
+end
+
+local scrubContainer = makeFrame(playerFrame, UDim2.new(1,-16,0,28),
+	UDim2.new(0,8,0,145), C.PANEL, 3)
+roundCorner(scrubContainer, 4)
+
+local scrubTrack = makeFrame(scrubContainer, UDim2.new(1,-16,0,4),
+	UDim2.new(0,8,0.5,-2), C.DIVIDER, 4)
+roundCorner(scrubTrack, 2)
+
+local loopRegionBar = makeFrame(scrubTrack, UDim2.new(0,0,1,0), UDim2.new(0,0,0,0),
+	Color3.fromRGB(100,255,160), 5)
+loopRegionBar.BackgroundTransparency = 0.6
+
+local scrubHead = makeFrame(scrubContainer, UDim2.new(0,10,0,10),
+	UDim2.new(0,8,0.5,-5), C.SCRUBBER, 6)
+roundCorner(scrubHead, 5)
+scrubHead.AnchorPoint = Vector2.new(0.5,0)
+
+local timeLabelLeft  = makeLabel(scrubContainer, "0:00.000", UDim2.new(0,70,0,14),
+	UDim2.new(0,4,1,-16), C.SUBTEXT, 10, 5)
+local timeLabelRight = makeLabel(scrubContainer, "0:00.000", UDim2.new(0,70,0,14),
+	UDim2.new(1,-74,1,-16), C.SUBTEXT, 10, 5, Enum.TextXAlignment.Right)
+
+local transport = makeFrame(playerFrame, UDim2.new(1,-16,0,36),
+	UDim2.new(0,8,0,182), Color3.fromRGB(0,0,0,0), 3)
+transport.BackgroundTransparency = 1
+
+local btnRestart = makeButton(transport, "⏮", UDim2.new(0,36,0,30), UDim2.new(0,0,0,3))
+local btnPlay    = makeButton(transport, "▶", UDim2.new(0,52,0,30), UDim2.new(0,40,0,3), C.BTN_PRIMARY, C.TEXT)
+local btnPause   = makeButton(transport, "⏸", UDim2.new(0,36,0,30), UDim2.new(0,96,0,3))
+local btnStop    = makeButton(transport, "⏹", UDim2.new(0,36,0,30), UDim2.new(0,136,0,3))
+local btnLoop    = makeButton(transport, "🔁 Loop", UDim2.new(0,72,0,30), UDim2.new(0,176,0,3))
+
+local tpSection = makeFrame(playerFrame, UDim2.new(1,-16,0,80),
+	UDim2.new(0,8,0,227), C.PANEL, 3)
+roundCorner(tpSection, 6)
+
+makeLabel(tpSection, "TimePosition", UDim2.new(0,120,0,18), UDim2.new(0,8,0,4), C.SUBTEXT, 10, 4)
+
+local tpDisplay = makeLabel(tpSection, "0.000", UDim2.new(0,140,0,26),
+	UDim2.new(0,8,0,24), C.ACCENT, 18, 4)
+tpDisplay.Font = Enum.Font.RobotoMono
+
+local btnSetTP = makeButton(tpSection, "Set TimePosition", UDim2.new(0,142,0,26),
+	UDim2.new(1,-150,0,24), C.BTN_PRIMARY, C.TEXT, 4)
+
+local tpInputLbl = makeLabel(tpSection, "Set position:", UDim2.new(0,78,0,16),
+	UDim2.new(0,8,0,56), C.SUBTEXT, 10, 4)
+local tpBox = Instance.new("TextBox")
+tpBox.Size = UDim2.new(0,104,0,22)
+tpBox.Position = UDim2.new(0,90,0,54)
+tpBox.BackgroundColor3 = C.BTN
+tpBox.BorderSizePixel = 0
+tpBox.Text = ""
+tpBox.PlaceholderText = "e.g.  4.500"
+tpBox.TextColor3 = C.TEXT
+tpBox.PlaceholderColor3 = C.SUBTEXT
+tpBox.Font = Enum.Font.RobotoMono
+tpBox.TextSize = 12
+tpBox.ZIndex = 4
+tpBox.Parent = tpSection
+roundCorner(tpBox, 4)
+
+local btnApplyTP = makeButton(tpSection, "Apply", UDim2.new(0,54,0,22),
+	UDim2.new(1,-62,0,54), C.BTN_PRIMARY, C.TEXT, 4)
+
+local loopSection = makeFrame(playerFrame, UDim2.new(1,-16,0,102),
+	UDim2.new(0,8,0,316), C.PANEL, 3)
+roundCorner(loopSection, 6)
+makeLabel(loopSection, "Loop Region", UDim2.new(0,100,0,16), UDim2.new(0,8,0,4), C.SUBTEXT, 10, 4)
+
+local function makeLoopBox(labelText, xPos)
+	local lbl = makeLabel(loopSection, labelText, UDim2.new(0,36,0,14),
+		UDim2.new(0, xPos, 0, 26), C.SUBTEXT, 10, 4)
+	local box = Instance.new("TextBox")
+	box.Size = UDim2.new(0,80,0,22)
+	box.Position = UDim2.new(0, xPos + 38, 0, 24)
+	box.BackgroundColor3 = C.BTN
+	box.BorderSizePixel = 0
+	box.Text = ""
+	box.PlaceholderText = "0.000"
+	box.TextColor3 = C.TEXT
+	box.PlaceholderColor3 = C.SUBTEXT
+	box.Font = Enum.Font.RobotoMono
+	box.TextSize = 12
+	box.ZIndex = 4
+	box.Parent = loopSection
+	roundCorner(box, 4)
+	return box
+end
+
+local loopStartBox = makeLoopBox("Start:", 8)
+local loopEndBox   = makeLoopBox("End:",   8 + 38 + 80 + 12)
+
+local btnMarkStart = makeButton(loopSection, "Mark ▶", UDim2.new(0,80,0,20),
+	UDim2.new(0, 8 + 38, 0, 52), C.BTN, C.LOOP_REGION, 4)
+local btnMarkEnd   = makeButton(loopSection, "Mark ◀", UDim2.new(0,80,0,20),
+	UDim2.new(0, 8 + 38 + 80 + 12 + 38, 0, 52), C.BTN, C.LOOP_REGION, 4)
+local btnSetLoop   = makeButton(loopSection, "Set Loop Region", UDim2.new(1,-16,0,22),
+	UDim2.new(0,8,0,76), C.BTN_PRIMARY, C.TEXT, 4)
+
+local psSection = makeFrame(playerFrame, UDim2.new(1,-16,0,152),
+	UDim2.new(0,8,0,427), C.PANEL, 3)
+roundCorner(psSection, 6)
+makeLabel(psSection, "Pitch & Speed", UDim2.new(0,120,0,16), UDim2.new(0,8,0,4), C.SUBTEXT, 10, 4)
+
+local function makeSliderRow(parent, label, yPos, minV, maxV, defaultV, accentColor, fmt)
+	fmt = fmt or function(v) return string.format("%.2f", v) end
+	makeLabel(parent, label, UDim2.new(0,60,0,14), UDim2.new(0,8,0,yPos), C.TEXT, 11, 4)
+
+	local valLbl = makeLabel(parent, fmt(defaultV), UDim2.new(0,52,0,14),
+		UDim2.new(1,-120,0,yPos), C.ACCENT, 11, 4, Enum.TextXAlignment.Right)
+	valLbl.Font = Enum.Font.RobotoMono
+
+	local track = makeFrame(parent, UDim2.new(1,-200,0,4),
+		UDim2.new(0,72,0,yPos+5), C.DIVIDER, 4)
+	roundCorner(track, 2)
+
+	local fill = makeFrame(track, UDim2.new(0,0,1,0), UDim2.new(0,0,0,0), accentColor or C.ACCENT, 5)
+	roundCorner(fill, 2)
+
+	local thumb = makeFrame(track, UDim2.new(0,12,0,12), UDim2.new(0,0,0.5,-6), C.SCRUBBER, 6)
+	roundCorner(thumb, 6)
+
+	local norm = (defaultV - minV) / (maxV - minV)
+	fill.Size = UDim2.new(norm, 0, 1, 0)
+	thumb.Position = UDim2.new(norm, -6, 0.5, -6)
+
+	local function updateSlider(absX)
+		local trackAbs = track.AbsolutePosition.X
+		local trackW   = track.AbsoluteSize.X
+		local t = math.clamp((absX - trackAbs) / trackW, 0, 1)
+		local value = minV + (maxV - minV) * t
+		fill.Size = UDim2.new(t, 0, 1, 0)
+		thumb.Position = UDim2.new(t, -6, 0.5, -6)
+		return value
+	end
+
+	local onChanged = nil
+
+	local hitArea = Instance.new("TextButton")
+	hitArea.BackgroundTransparency = 1
+	hitArea.Text = ""
+	hitArea.AutoButtonColor = false
+	hitArea.Size = UDim2.new(1, 0, 0, 24)
+	hitArea.Position = UDim2.new(0, 0, 0.5, -12)
+	hitArea.ZIndex = 7
+	hitArea.Parent = track
+
+	hitArea.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+			startDrag(function(absX)
+				local v = updateSlider(absX)
+				valLbl.Text = fmt(v)
+				if onChanged then onChanged(v) end
+			end)
+			activeDrag(inp.Position.X)
+		end
+	end)
+
+	hitArea.InputEnded:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+			stopDrag()
+		end
+	end)
+
+	return valLbl, function(cb) onChanged = cb end, function(v)
+		local t = math.clamp((v - minV) / (maxV - minV), 0, 1)
+		fill.Size = UDim2.new(t, 0, 1, 0)
+		thumb.Position = UDim2.new(t, -6, 0.5, -6)
+		valLbl.Text = fmt(v)
+	end
+end
+
+local _, onPitchChanged, setPitchSlider = makeSliderRow(psSection, "Pitch",  22, -12, 12, 0, C.ACCENT2,
+	function(v) return string.format("%+.1f st", v) end)
+local _, onSpeedChanged, setSpeedSlider = makeSliderRow(psSection, "Speed",  52, 0.1, 4,  1, C.ACCENT,
+	function(v) return string.format("%.2f×", v) end)
+local _, onVolChanged,   setVolSlider   = makeSliderRow(psSection, "Volume", 82, 0,   2,  1, C.LOOP_REGION,
+	function(v) return string.format("%.2f×", v) end)
+
+local btnResetPitch = makeButton(psSection, "Reset", UDim2.new(0,50,0,18),
+	UDim2.new(1,-58,0,20), C.BTN, C.SUBTEXT, 4)
+local btnResetSpeed = makeButton(psSection, "Reset", UDim2.new(0,50,0,18),
+	UDim2.new(1,-58,0,50), C.BTN, C.SUBTEXT, 4)
+local btnResetVol   = makeButton(psSection, "Reset", UDim2.new(0,50,0,18),
+	UDim2.new(1,-58,0,80), C.BTN, C.SUBTEXT, 4)
+
+makeFrame(psSection, UDim2.new(1,-16,0,1), UDim2.new(0,8,0,112), C.DIVIDER, 4)
+
+local btnApplyAll = makeButton(psSection, "✓ Apply Pitch / Speed / Volume to Selected",
+	UDim2.new(1,-16,0,24), UDim2.new(0,8,0,120), C.BTN_PRIMARY, C.TEXT, 4)
+
+local markerSection = makeFrame(playerFrame, UDim2.new(1,-16,0,140),
+	UDim2.new(0,8,0,588), C.PANEL, 3)
+roundCorner(markerSection, 6)
+makeLabel(markerSection, "Markers", UDim2.new(0,100,0,16), UDim2.new(0,8,0,4), C.SUBTEXT, 10, 4)
+
+local btnAddMarker = makeButton(markerSection, "＋ Add Marker", UDim2.new(0,100,0,22),
+	UDim2.new(0,8,0,22), C.BTN_PRIMARY, C.TEXT, 4)
+local btnClearMarkers = makeButton(markerSection, "Clear All", UDim2.new(0,70,0,22),
+	UDim2.new(0,114,0,22), C.BTN, C.SUBTEXT, 4)
+local markerCountLbl = makeLabel(markerSection, "0 markers", UDim2.new(0,90,0,16),
+	UDim2.new(1,-96,0,25), C.SUBTEXT, 10, 4, Enum.TextXAlignment.Right)
+
+local markerList = Instance.new("ScrollingFrame")
+markerList.Size = UDim2.new(1,-16,0,82)
+markerList.Position = UDim2.new(0,8,0,52)
+markerList.BackgroundColor3 = C.BG
+markerList.BorderSizePixel = 0
+markerList.ScrollBarThickness = 5
+markerList.ScrollBarImageColor3 = C.BTN_HOVER
+markerList.CanvasSize = UDim2.new(0,0,0,0)
+markerList.ScrollingDirection = Enum.ScrollingDirection.Y
+markerList.ZIndex = 4
+markerList.Parent = markerSection
+roundCorner(markerList, 4)
+
+local markerListLayout = Instance.new("UIListLayout")
+markerListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+markerListLayout.Padding = UDim.new(0, 2)
+markerListLayout.Parent = markerList
+
+local currentSound   = nil
+local selectedSound  = nil
+local loopEnabled    = false
+local loopStart      = 0
+local loopEnd        = 0
+local pitchEffect    = nil
+local currentPitch   = 0
+
+local isPlaying      = false
+local soundConns     = {}
+local markers        = {}
+local markerTicks    = {}
+
+local function disconnectSoundConns()
+	for _, conn in ipairs(soundConns) do
+		conn:Disconnect()
+	end
+	soundConns = {}
+end
+
+local function rebuildMarkerTicks()
+
+	for _, t in ipairs(markerTicks) do t:Destroy() end
+	markerTicks = {}
+	if not currentSound then return end
+	local dur = currentSound.TimeLength
+	if dur <= 0 then return end
+	for _, m in ipairs(markers) do
+		local t = m.time / dur
+		local tick = Instance.new("Frame")
+		tick.Size = UDim2.new(0, 2, 1, 6)
+		tick.Position = UDim2.new(t, -1, 0, -3)
+		tick.BackgroundColor3 = C.ACCENT2
+		tick.BorderSizePixel = 0
+		tick.ZIndex = 6
+		tick.Parent = scrubTrack
+		table.insert(markerTicks, tick)
+	end
+end
+
+local function rebuildMarkerList()
+
+	for _, child in ipairs(markerList:GetChildren()) do
+		if child:IsA("Frame") then child:Destroy() end
+	end
+
+	for i, m in ipairs(markers) do
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -4, 0, 24)
+		row.BackgroundColor3 = C.BTN
+		row.BorderSizePixel = 0
+		row.LayoutOrder = i
+		row.ZIndex = 5
+		row.Parent = markerList
+		roundCorner(row, 3)
+
+		local lbl = makeLabel(row, string.format("● %d  —  %.3fs", i, m.time),
+			UDim2.new(1,-90,1,0), UDim2.new(0,8,0,0), C.TEXT, 11, 6)
+		lbl.Font = Enum.Font.RobotoMono
+
+		local jumpBtn = makeButton(row, "Jump", UDim2.new(0,42,0,18),
+			UDim2.new(1,-86,0.5,-9), C.BTN_PRIMARY, C.TEXT, 6)
+		local delBtn = makeButton(row, "✕", UDim2.new(0,28,0,18),
+			UDim2.new(1,-32,0.5,-9), C.BTN_DANGER, C.TEXT, 6)
+
+		jumpBtn.MouseButton1Click:Connect(function()
+			if currentSound then
+				currentSound.TimePosition = math.clamp(m.time, 0, currentSound.TimeLength)
+			end
+		end)
+		delBtn.MouseButton1Click:Connect(function()
+			table.remove(markers, i)
+			rebuildMarkerList()
+			rebuildMarkerTicks()
+			markerCountLbl.Text = #markers .. (#markers == 1 and " marker" or " markers")
+		end)
+	end
+
+	markerList.CanvasSize = UDim2.new(0, 0, 0, #markers * 26)
+end
+
+local function clearMarkers()
+	markers = {}
+	rebuildMarkerList()
+	rebuildMarkerTicks()
+	markerCountLbl.Text = "0 markers"
+end
+
+local function addMarker()
+	if not currentSound then return end
+	table.insert(markers, { time = currentSound.TimePosition })
+
+	table.sort(markers, function(a, b) return a.time < b.time end)
+	rebuildMarkerList()
+	rebuildMarkerTicks()
+	markerCountLbl.Text = #markers .. (#markers == 1 and " marker" or " markers")
+end
+
+local function ensurePitchEffect(sound)
+	for _, c in ipairs(sound:GetChildren()) do
+		if c:IsA("PitchShiftSoundEffect") and c.Name == "FoxAudioPitch" then
+			return c
+		end
+	end
+	local fx = Instance.new("PitchShiftSoundEffect")
+	fx.Name = "FoxAudioPitch"
+	fx.Octave = 1
+	fx.Parent = sound
+	return fx
+end
+
+local function removePitchEffect(sound)
+	for _, c in ipairs(sound:GetChildren()) do
+		if c:IsA("PitchShiftSoundEffect") and c.Name == "FoxAudioPitch" then
+			c:Destroy()
+		end
+	end
+end
+
+local function semitonesToOctave(semitones)
+
+	return 2 ^ (semitones / 12)
+end
+
+local function updatePlayButton()
+	btnPlay.Text = isPlaying and "❚❚" or "▶"
+	btnPlay.BackgroundColor3 = isPlaying and Color3.fromRGB(50, 110, 70) or C.BTN_PRIMARY
+end
+
+local function destroyPlaybackSound()
+	if currentSound then
+		currentSound:Stop()
+		currentSound:Destroy()
+		currentSound = nil
+	end
+end
+
+local function buildPlaybackSound(source)
+	destroyPlaybackSound()
+
+	for _, c in ipairs(audioHost:GetChildren()) do
+		if c:IsA("Sound") then c:Destroy() end
+	end
+	local s = Instance.new("Sound")
+	s.Name          = "FoxAudioPlayback"
+	s.SoundId       = source.SoundId
+	s.Volume        = math.clamp(source.Volume, 0, 2)
+	s.PlaybackSpeed = math.clamp(source.PlaybackSpeed, 0.1, 4)
+	s.Looped        = false
+	s.Parent        = audioHost
+	currentSound = s
+	return s
+end
+
+local function showPlayer(source)
+	idleFrame.Visible   = false
+	playerFrame.Visible = true
+	audioNameLabel.Text = source.Name
+	audioIdLabel.Text   = "ID: " .. tostring(source.SoundId)
+
+	local sound = buildPlaybackSound(source)
+
+	setSpeedSlider(sound.PlaybackSpeed)
+	setVolSlider(sound.Volume)
+	currentPitch = 0
+	setPitchSlider(0)
+
+	local initialLen = (sound.TimeLength > 0) and sound.TimeLength or source.TimeLength
+	timeLabelRight.Text = secondsToStr(initialLen)
+
+	isPlaying = false
+	updatePlayButton()
+
+	disconnectSoundConns()
+	table.insert(soundConns, sound.Played:Connect(function()
+		isPlaying = true; updatePlayButton()
+	end))
+	table.insert(soundConns, sound.Resumed:Connect(function()
+		isPlaying = true; updatePlayButton()
+	end))
+	table.insert(soundConns, sound.Paused:Connect(function()
+		isPlaying = false; updatePlayButton()
+	end))
+	table.insert(soundConns, sound.Stopped:Connect(function()
+		isPlaying = false; updatePlayButton()
+	end))
+	table.insert(soundConns, sound.Ended:Connect(function()
+		isPlaying = false; updatePlayButton()
+	end))
+
+	table.insert(soundConns, sound:GetPropertyChangedSignal("TimeLength"):Connect(function()
+		timeLabelRight.Text = secondsToStr(sound.TimeLength)
+		rebuildMarkerTicks()
+	end))
+end
+
+local function showIdle()
+	idleFrame.Visible   = true
+	playerFrame.Visible = false
+	destroyPlaybackSound()
+	disconnectSoundConns()
+	selectedSound       = nil
+	loopEnabled         = false
+	isPlaying           = false
+	btnLoop.BackgroundColor3 = C.BTN
+end
+
+local selectionService = game:GetService("Selection")
+
+local function onSelectionChanged()
+	local sel = selectionService:Get()
+	if #sel == 1 and sel[1]:IsA("Sound") then
+		selectedSound = sel[1]
+		clearMarkers()
+		showPlayer(selectedSound)
+	else
+		showIdle()
+	end
+end
+
+selectionService.SelectionChanged:Connect(onSelectionChanged)
+onSelectionChanged()
+
+plugin.Unloading:Connect(destroyPlaybackSound)
+
+local function playSound(fromPos)
+	if not currentSound then return end
+	local sound = currentSound
+
+	if fromPos then
+		sound.TimePosition = math.clamp(fromPos, 0, math.max(0, sound.TimeLength))
+	end
+	sound:Play()
+end
+
+btnPlay.MouseButton1Click:Connect(function()
+	if not currentSound then return end
+	if currentSound.IsPlaying then
+		currentSound:Pause()
+	else
+
+		local atTail = currentSound.TimeLength > 0
+			and currentSound.TimePosition >= currentSound.TimeLength - 0.01
+		local from = atTail and ((loopEnabled and loopStart) or 0) or currentSound.TimePosition
+		playSound(from)
+	end
+end)
+
+btnPause.MouseButton1Click:Connect(function()
+	if currentSound then currentSound:Pause() end
+end)
+
+btnStop.MouseButton1Click:Connect(function()
+	if currentSound then
+		currentSound:Stop()
+		currentSound.TimePosition = 0
+	end
+end)
+
+btnRestart.MouseButton1Click:Connect(function()
+	if currentSound then
+		currentSound:Stop()
+		playSound((loopEnabled and loopStart) or 0)
+	end
+end)
+
+btnLoop.MouseButton1Click:Connect(function()
+	loopEnabled = not loopEnabled
+	if currentSound then
+		currentSound.Looped = loopEnabled
+	end
+	btnLoop.BackgroundColor3 = loopEnabled and Color3.fromRGB(40, 100, 50) or C.BTN
+end)
+
+local ChangeHistoryService = game:GetService("ChangeHistoryService")
+
+btnSetTP.MouseButton1Click:Connect(function()
+	if currentSound and selectedSound then
+
+		local tp = math.clamp(currentSound.TimePosition, 0, math.max(0, currentSound.TimeLength))
+		selectedSound.TimePosition = tp
+		ChangeHistoryService:SetWaypoint("Fox Audio — set TimePosition")
+		btnSetTP.Text = "✓ Set!"
+		task.delay(1.5, function() btnSetTP.Text = "Set TimePosition" end)
+	end
+end)
+
+btnApplyTP.MouseButton1Click:Connect(function()
+	if currentSound then
+		local v = tonumber(tpBox.Text)
+		if v then
+			currentSound.TimePosition = math.clamp(v, 0, currentSound.TimeLength)
+			tpBox.Text = ""
+		end
+	end
+end)
+
+btnMarkStart.MouseButton1Click:Connect(function()
+	if currentSound then
+		loopStart = currentSound.TimePosition
+		loopStartBox.Text = string.format("%.3f", loopStart)
+	end
+end)
+
+btnMarkEnd.MouseButton1Click:Connect(function()
+	if currentSound then
+		loopEnd = currentSound.TimePosition
+		loopEndBox.Text = string.format("%.3f", loopEnd)
+	end
+end)
+
+btnSetLoop.MouseButton1Click:Connect(function()
+	local s = tonumber(loopStartBox.Text)
+	local e = tonumber(loopEndBox.Text)
+	if s and e and s < e then
+		loopStart = s
+		loopEnd   = e
+		btnSetLoop.Text = "✓ Set!"
+		task.delay(1.5, function() btnSetLoop.Text = "Set Loop Region" end)
+	else
+		btnSetLoop.Text = "⚠ Invalid"
+		task.delay(1.5, function() btnSetLoop.Text = "Set Loop Region" end)
+	end
+end)
+
+btnAddMarker.MouseButton1Click:Connect(addMarker)
+btnClearMarkers.MouseButton1Click:Connect(clearMarkers)
+
+onPitchChanged(function(v)
+	currentPitch = v
+	if currentSound then
+		local fx = ensurePitchEffect(currentSound)
+		fx.Octave = semitonesToOctave(v)
+	end
+end)
+
+onSpeedChanged(function(v)
+	if currentSound then
+		currentSound.PlaybackSpeed = v
+	end
+end)
+
+onVolChanged(function(v)
+	if currentSound then
+		currentSound.Volume = v
+	end
+end)
+
+btnResetPitch.MouseButton1Click:Connect(function()
+	currentPitch = 0
+	setPitchSlider(0)
+	if currentSound then
+		local fx = ensurePitchEffect(currentSound)
+		fx.Octave = 1
+	end
+end)
+
+btnResetSpeed.MouseButton1Click:Connect(function()
+	setSpeedSlider(1)
+	if currentSound then currentSound.PlaybackSpeed = 1 end
+end)
+
+btnResetVol.MouseButton1Click:Connect(function()
+	setVolSlider(1)
+	if currentSound then currentSound.Volume = 1 end
+end)
+
+btnApplyAll.MouseButton1Click:Connect(function()
+	if not (currentSound and selectedSound) then return end
+	selectedSound.PlaybackSpeed = currentSound.PlaybackSpeed
+	selectedSound.Volume        = currentSound.Volume
+	if math.abs(currentPitch) < 0.001 then
+		removePitchEffect(selectedSound)
+	else
+		local fx = ensurePitchEffect(selectedSound)
+		fx.Octave = semitonesToOctave(currentPitch)
+	end
+	ChangeHistoryService:SetWaypoint("Fox Audio — apply pitch/speed/volume")
+	btnApplyAll.Text = "✓ Applied to Selected!"
+	task.delay(1.5, function()
+		btnApplyAll.Text = "✓ Apply Pitch / Speed / Volume to Selected"
+	end)
+end)
+
+local scrubHit = Instance.new("TextButton")
+scrubHit.BackgroundTransparency = 1
+scrubHit.Text = ""
+scrubHit.AutoButtonColor = false
+scrubHit.Size = UDim2.new(1, 0, 1, 0)
+scrubHit.ZIndex = 7
+scrubHit.Parent = scrubContainer
+
+local function applyScrub(absX)
+	if not currentSound then return end
+	local trackW = scrubTrack.AbsoluteSize.X
+	if trackW <= 0 then return end
+	local offsetX = absX - scrubTrack.AbsolutePosition.X
+	local t = math.clamp(offsetX / trackW, 0, 1)
+	currentSound.TimePosition = t * currentSound.TimeLength
+end
+
+scrubHit.InputBegan:Connect(function(inp)
+	if inp.UserInputType == Enum.UserInputType.MouseButton1 and currentSound then
+		startDrag(function(absX) applyScrub(absX) end)
+		applyScrub(inp.Position.X)
+	end
+end)
+
+scrubHit.InputEnded:Connect(function(inp)
+	if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+		stopDrag()
+	end
+end)
+
+local BAR_HEIGHTS = {}
+local BAR_TARGETS = {}
+for i = 1, NUM_BARS do
+	BAR_HEIGHTS[i] = 0
+	BAR_TARGETS[i] = 0
+end
+
+local frameIndex = 0
+
+game:GetService("RunService").Heartbeat:Connect(function(dt)
+	if not currentSound then return end
+
+	local tp  = currentSound.TimePosition
+	local dur = currentSound.TimeLength
+
+	tpDisplay.Text = string.format("%.4f", tp)
+	timeLabelLeft.Text  = secondsToStr(tp)
+	timeLabelRight.Text = secondsToStr(dur)
+
+	local progress = dur > 0 and (tp / dur) or 0
+	local trackW   = scrubTrack.AbsoluteSize.X
+	scrubHead.Position = UDim2.new(0, 8 + progress * trackW - 5, 0.5, -5)
+
+	if loopStart < loopEnd and dur > 0 then
+		local ls = loopStart / dur
+		local le = loopEnd   / dur
+		loopRegionBar.Position = UDim2.new(ls, 0, 0, 0)
+		loopRegionBar.Size     = UDim2.new(le - ls, 0, 1, 0)
+	end
+
+	if loopEnabled and loopStart < loopEnd and loopEnd > 0 then
+		if tp >= loopEnd then
+			currentSound.TimePosition = loopStart
+		end
+	end
+
+	frameIndex = frameIndex + 1
+	local loudness = currentSound.PlaybackLoudness
+	local energy   = loudness / 1000
+
+	for i = 1, NUM_BARS do
+		local norm   = (i - 1) / (NUM_BARS - 1)
+		local curve  = (1 - norm) ^ 1.4
+		local ripple = math.sin(norm * math.pi * 3 - frameIndex * 0.15) * 0.25 + 0.75
+		local noise  = math.sin(norm * 17.3 + frameIndex * 0.07) * 0.1 + 0.9
+		BAR_TARGETS[i] = math.clamp(energy * curve * ripple * noise, 0, 1)
+	end
+
+	local visH = visFrame.AbsoluteSize.Y - 8
+	if visH < 2 then visH = VIS_H - 8 end
+	for i = 1, NUM_BARS do
+
+		if BAR_TARGETS[i] > BAR_HEIGHTS[i] then
+			BAR_HEIGHTS[i] = BAR_HEIGHTS[i] + (BAR_TARGETS[i] - BAR_HEIGHTS[i]) * math.min(dt * 30, 1)
+		else
+			BAR_HEIGHTS[i] = BAR_HEIGHTS[i] + (BAR_TARGETS[i] - BAR_HEIGHTS[i]) * math.min(dt * 6, 1)
+		end
+
+		local h   = math.max(2, BAR_HEIGHTS[i] * visH)
+		local bar = vizBars[i]
+		bar.Size  = UDim2.new(1 / NUM_BARS, -2, 0, h)
+
+		bar.BackgroundColor3 = lerpColor(C.BAR_LO, C.BAR_HI, BAR_HEIGHTS[i])
+	end
+end)
+
+widget:GetPropertyChangedSignal("Enabled"):Connect(function()
+	toggleButton:SetActive(widget.Enabled)
+end)]]></ProtectedString>
+			<bool name="Disabled">false</bool>
+			<Content name="LinkedSource"><null></null></Content>
+			<token name="RunContext">0</token>
+			<string name="ScriptGuid">{716CC01A-084A-48D0-83C3-C3E874A4C0AC}</string>
+			<BinaryString name="AttributesSerialize"></BinaryString>
+			<SecurityCapabilities name="Capabilities">0</SecurityCapabilities>
+			<bool name="DefinesCapabilities">false</bool>
+			<string name="Name">FoxAudioMain</string>
+			<int64 name="SourceAssetId">-1</int64>
+			<BinaryString name="Tags"></BinaryString>
+		</Properties>
+	</Item>
+</roblox>

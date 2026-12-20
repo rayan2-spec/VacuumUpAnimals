@@ -1,0 +1,21 @@
+VACUUM UP ANIMALS     /     START HERE
+
+1. Extract the ZIP. Open Guide.html to audition the sound, compare the nozzle and read the plan locally.
+2. Place the extracted contents in your local VacuumUpAnimals project root. Preserve the .agents folder.
+   Merge existing instructions carefully. Do not overwrite a different AGENTS.md.
+3. Open the matching private place in Studio and a fresh session in your local Codex project.
+4. Paste the message below. The first build uses in-memory progress only.
+
+Read AGENTS.md, Vacuum-Master-Prompt.md and Research/Findings.md. Inspect Reference/Meadow.png and Audio/README.md. Use Roblox Studio MCP to verify place 100927498950635 and universe 10791073550. Build and playtest Milestone A only. Use the vacuum-check review, correct visible problems, and show real captures and remaining unverified cases. Do not publish or activate production services.
+
+QUICK MAP
+
+Vacuum-Master-Prompt.md   Full standalone brief, including future design
+Codex-Setup.md            Windows setup, tools, plugins and copyable prompts
+AGENTS.md                 Rules for this one local project
+.agents/skills/           Project review instructions
+Reference/                Original concept art and stereo demonstration
+Audio/                    Eleven original mono cues, register and synthesis source
+Research/                 Sources, chart summary and ten blank test rows
+
+No place, account, live payment, asset permission or external app was modified to create this kit.
